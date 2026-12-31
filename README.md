@@ -23,7 +23,16 @@ This is the backend service for the Airbnb Clone, built with **Express.js**, **M
 PORT=5000
 DB_PATH="mongodb+srv://<username>:<password>@cluster.mongodb.net/airbnb?retryWrites=true&w=majority"
 SESSION_SECRET="your-secret-key"
+FRONTEND_URL="http://localhost:3000"
+SMTP_HOST="smtp.example.com"
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER="your-smtp-username"
+SMTP_PASS="your-smtp-password"
+SMTP_FROM="Airbnb Clone <no-reply@example.com>"
 ```
+
+Password reset emails use the SMTP settings above. Set `SMTP_SECURE=true` when your provider requires an implicit TLS connection (commonly port 465); for STARTTLS providers, use `SMTP_SECURE=false` (commonly port 587). `SMTP_USER` and `SMTP_PASS` may be omitted only when your SMTP server does not require authentication. `FRONTEND_URL` must be the public base URL of the frontend so reset links point to the correct app.
 
 ---
 

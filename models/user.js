@@ -14,6 +14,8 @@ const userSchema= mongoose.Schema({
         type: String,
         required: [true, 'Password is required']
     },
+    resetPasswordToken: String,
+    resetPasswordExpires: Date,
     userType: {
         type: String,
         enum: ['guest', 'host'],

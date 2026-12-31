@@ -1,5 +1,23 @@
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const User = require('../models/user');
+const { sendPasswordResetEmail } = require('../utils/mailer');
+
+const passwordErrors = (password, confirmPassword) => {
+    const errors = [];
+    if (!password || password.length < 8) {
+        errors.push('Password should be at least 8 characters long');
+    } else {
+        if (!/[A-Z]/.test(password)) errors.push('Password should contain at least one uppercase letter');
+        if (!/[a-z]/.test(password)) errors.push('Password should contain at least one lowercase letter');
+        if (!/[0-9]/.test(password)) errors.push('Password should contain at least one number');
+        if (!/[!@#$%^&*()_.,?\/|()<>:;]/.test(password)) errors.push('Password should contain at least one special character');
+    }
+    if (confirmPassword !== undefined && confirmPassword !== password) {
+        errors.push('Passwords do not match');
+    }
+    return errors;
+};
 
 // Helper to get active user from session or header
 const getActiveUser = async (req) => {
@@ -166,6 +184,104 @@ exports.login = async (req, res, next) => {
             success: false,
             message: 'Server error during login',
             error: err.message
+        });
+    }
+};
+
+// POST /api/auth/forgot-password
+exports.forgotPassword = async (req, res) => {
+    try {
+        const email = (req.body.email || '').trim().toLowerCase();
+        if (!email) {
+            return res.status(400).json({
+                success: false,
+                message: 'Email is required',
+                errors: ['Email is required']
+            });
+        }
+
+        const user = await User.findOne({ email });
+        if (user) {
+            const token = crypto.randomBytes(32).toString('hex');
+            user.resetPasswordToken = crypto.createHash('sha256').update(token).digest('hex');
+            user.resetPasswordExpires = new Date(Date.now() + 30 * 60 * 1000);
+            await user.save();
+
+            const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+            const resetUrl = new URL(`/reset-password/${token}`, frontendUrl).toString();
+            try {
+                await sendPasswordResetEmail(email, resetUrl);
+            } catch (err) {
+                user.resetPasswordToken = undefined;
+                user.resetPasswordExpires = undefined;
+                await user.save();
+                throw err;
+            }
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: 'If an account exists for this email, a password reset email has been sent.'
+        });
+    } catch (err) {
+        console.error('Forgot Password Error:', err);
+        if (err.code === 'EMAIL_CONFIGURATION_ERROR') {
+            const message = 'Password reset email is not configured. Set the SMTP variables in backend/.env and restart the backend.';
+            return res.status(503).json({
+                success: false,
+                message,
+                errors: [message]
+            });
+        }
+        return res.status(500).json({
+            success: false,
+            message: 'Server error while processing password reset',
+            errors: ['Server error while processing password reset']
+        });
+    }
+};
+
+// POST /api/auth/reset-password/:token
+exports.resetPassword = async (req, res) => {
+    try {
+        const tokenHash = crypto.createHash('sha256').update(req.params.token).digest('hex');
+        const user = await User.findOne({
+            resetPasswordToken: tokenHash,
+            resetPasswordExpires: { $gt: new Date() }
+        });
+
+        if (!user) {
+            return res.status(400).json({
+                success: false,
+                message: 'Password reset link is invalid or has expired',
+                errors: ['Password reset link is invalid or has expired']
+            });
+        }
+
+        const errors = passwordErrors(req.body.password, req.body.confirmPassword);
+        if (errors.length > 0) {
+            return res.status(422).json({
+                success: false,
+                message: errors[0],
+                errors
+            });
+        }
+
+        user.password = await bcrypt.hash(req.body.password, 12);
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpires = undefined;
+        await user.save();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Password changed successfully'
+        });
+    } catch (err) {
+        console.error('Reset Password Error:', err);
+        return res.status(500).json({
+            success: false,
+            message: 'Server error while changing password',
+            errors: ['Server error while changing password']
         });
     }
 };
